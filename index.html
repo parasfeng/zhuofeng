@@ -297,6 +297,40 @@
     margin-top:70px;padding-top:22px;border-top:1px solid var(--line);
     font-size:11px;color:var(--ink-3);letter-spacing:.06em;line-height:1.9;
   }
+
+  /* ---------- disclaimer ---------- */
+  .disclaimer{
+    margin-top:56px;padding:32px 34px 30px;
+    background:var(--paper-2);border:1px solid var(--line);border-radius:14px;
+  }
+  .disclaimer h2{
+    display:flex;align-items:center;gap:12px;
+    font-family:"Songti SC","STSong",Georgia,"Times New Roman",serif;
+    font-size:20px;font-weight:600;letter-spacing:.02em;margin:0 0 6px;color:var(--ink);
+  }
+  .disclaimer h2::before{
+    content:"";width:4px;height:20px;border-radius:2px;background:var(--accent);flex:none;
+  }
+  .disclaimer .dsub{
+    font-size:10.5px;letter-spacing:.28em;text-transform:uppercase;
+    color:var(--ink-3);margin:0 0 24px 16px;
+  }
+  .disclaimer .dgrid{
+    display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:20px 34px;
+  }
+  .ditem .dlabel{
+    display:block;font-size:12px;font-weight:600;letter-spacing:.08em;
+    color:var(--accent);margin-bottom:7px;
+  }
+  .ditem p{
+    margin:0;font-size:12.5px;line-height:1.95;color:var(--ink-2);
+    letter-spacing:.01em;text-align:justify;
+  }
+  @media (max-width:640px){
+    .disclaimer{padding:24px 20px}
+    .disclaimer .dgrid{grid-template-columns:1fr;gap:18px}
+    .disclaimer .dsub{margin-bottom:18px}
+  }
   @media (max-width:640px){
     .wrap{padding:0 20px 64px}
     header{padding:40px 0 20px}
@@ -601,8 +635,30 @@
   <div class="empty" id="empty">没有匹配的款式，换个关键词试试。</div>
   </section>
 
+  <section class="disclaimer" id="disclaimer">
+    <h2>免责声明</h2>
+    <p class="dsub">Disclaimer</p>
+    <div class="dgrid">
+      <div class="ditem">
+        <span class="dlabel">使用范围</span>
+        <p>本资料为个人经验分享，仅供内部学习与参考，严禁外传。</p>
+      </div>
+      <div class="ditem">
+        <span class="dlabel">知识产权</span>
+        <p>文中涉及的所有商品设计、外观、功能、品牌 Logo 及图案等，其知识产权均归原合法权利人所有，此处仅作行业热款与趋势分析参考，请安全开发款式。</p>
+      </div>
+      <div class="ditem">
+        <span class="dlabel">侵权提示</span>
+        <p>请勿直接套用、抄袭相关设计或未经授权使用他人 Logo。如需使用，请自行联系权利人获取授权。若因侵权引发法律纠纷，责任由使用者自行承担。</p>
+      </div>
+      <div class="ditem">
+        <span class="dlabel">免责条款</span>
+        <p>本资料仅供方向性参考，编者不对因使用本资料内容所产生的任何后果承担法律责任。</p>
+      </div>
+    </div>
+  </section>
+
   <footer>
-    数据来源：男装全开襟卫衣夹克精选 · 男装衬衫夹克精选 · 男装毛呢大衣精选<br>
     <span id="srcNote"></span>
   </footer>
 </div>
