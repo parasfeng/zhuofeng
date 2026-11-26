@@ -80,6 +80,34 @@
   .search svg{flex:none;opacity:.45}
   .count{font-size:12px;color:var(--ink-3);letter-spacing:.08em;white-space:nowrap}
 
+  /* ---------- export long image ---------- */
+  .export-btn{
+    display:inline-flex;align-items:center;gap:7px;
+    border:1px solid var(--ink);background:var(--ink);color:#f7f4ee;
+    padding:9px 15px;border-radius:999px;cursor:pointer;
+    font-size:13px;font-family:inherit;letter-spacing:.02em;
+    transition:.22s ease;white-space:nowrap;
+  }
+  .export-btn svg{flex:none;opacity:.85}
+  .export-btn:hover{background:var(--accent);border-color:var(--accent)}
+  .export-btn:active{transform:translateY(1px)}
+  .export-btn:disabled{opacity:.5;cursor:progress}
+  .export-btn:disabled:hover{background:var(--ink);border-color:var(--ink)}
+  .toast{
+    position:fixed;left:50%;bottom:34px;z-index:300;
+    transform:translate(-50%,18px);opacity:0;pointer-events:none;
+    background:rgba(25,23,19,.94);color:#f7f4ee;
+    font-size:13px;line-height:1.5;letter-spacing:.02em;
+    padding:11px 20px;border-radius:999px;
+    box-shadow:0 16px 40px -24px rgba(25,23,19,.9);
+    transition:opacity .28s ease,transform .28s ease;
+    max-width:calc(100vw - 48px);text-align:center;
+  }
+  .toast.on{opacity:1;transform:translate(-50%,0)}
+  @media (max-width:640px){
+    .export-btn{order:9;width:100%;justify-content:center}
+  }
+
   /* ---------- grid ---------- */
   .grid{
     display:grid;gap:34px 26px;
@@ -629,6 +657,10 @@
       <input id="q" type="search" placeholder="搜索款式 / 细分品类" autocomplete="off">
     </div>
     <div class="count" id="count"></div>
+    <button class="export-btn" id="exportBtn" title="把当前分类的全部商品图一键导出为一张长图">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 19h16"/></svg>
+      <span class="lbl">导出长图</span>
+    </button>
   </div>
 
   <main class="grid" id="grid"></main>
@@ -808,11 +840,260 @@ function render(){
   emptyEl.classList.toggle('on', shown===0);
 }
 
+// ==================== 一键导出长图 ====================
+const exportBtn = document.getElementById('exportBtn');
+const exportLbl = exportBtn.querySelector('.lbl');
+const toastEl = document.getElementById('toast');
+let exporting = false, toastTimer = null;
+
+function showToast(msg){
+  toastEl.textContent = msg;
+  toastEl.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>toastEl.classList.remove('on'), 2800);
+}
+
+function syncExportLabel(){
+  if(exporting) return;
+  exportLbl.textContent = active === '全部' ? '导出全部长图' : '导出「' + active + '」长图';
+  exportBtn.title = active === '全部'
+    ? '把全部商品图一键导出为一张长图'
+    : '把「' + active + '」的全部商品图一键导出为一张长图';
+}
+filtersEl.addEventListener('click', ()=>setTimeout(syncExportLabel, 0));
+
+function loadImg(src){
+  return new Promise(res=>{
+    if(!src) return res(null);
+    const im = new Image();
+    im.onload = ()=>res(im.naturalWidth ? im : null);
+    im.onerror = ()=>res(null);
+    im.src = src;
+  });
+}
+
+// 按宽度折行，最多 maxLines 行，超出补省略号
+function wrapLines(ctx, text, maxW, maxLines){
+  const chars = Array.from(String(text || ''));
+  const lines = [];
+  let cur = '', overflow = false;
+  for(const ch of chars){
+    if(!cur || ctx.measureText(cur + ch).width <= maxW){ cur += ch; }
+    else{
+      lines.push(cur);
+      cur = ch;
+      if(lines.length === maxLines){ overflow = true; break; }
+    }
+  }
+  if(!overflow){ if(cur) lines.push(cur); }
+  else{
+    let last = lines[maxLines - 1] || '';
+    while(last && ctx.measureText(last + '…').width > maxW) last = last.slice(0, -1);
+    lines[maxLines - 1] = last + '…';
+  }
+  return lines;
+}
+
+const FONT_SANS = '"PingFang SC","Hiragino Sans GB","Microsoft YaHei",-apple-system,sans-serif';
+const FONT_SERIF = '"Songti SC","STSong",Georgia,serif';
+
+function pad2(n){ return String(n).padStart(2, '0'); }
+function stamp(d){
+  return d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '-' + pad2(d.getHours()) + pad2(d.getMinutes());
+}
+function dotted(d){
+  return d.getFullYear() + '.' + pad2(d.getMonth() + 1) + '.' + pad2(d.getDate());
+}
+
+async function exportLongImage(){
+  if(exporting) return;
+  const cat = active;
+  const q = (qEl.value || '').trim().toLowerCase();
+  const list = DATA.filter(d => {
+    const okCat = (cat === '全部' || d.cat === cat);
+    if(!okCat) return false;
+    if(!q) return true;
+    const txt = (d.name + ' ' + d.tag + ' ' + d.cat + ' ' + (d.badge || '')).toLowerCase();
+    return txt.indexOf(q) > -1;
+  });
+  if(!list.length){ showToast('当前没有可导出的款式'); return; }
+
+  exporting = true;
+  exportBtn.disabled = true;
+  const prevLabel = exportLbl.textContent;
+  exportLbl.textContent = '图片准备中…';
+
+  try{
+    const imgs = await Promise.all(list.map(d => loadImg(d.data || d.img)));
+
+    exportLbl.textContent = '正在合成长图…';
+    await new Promise(r => setTimeout(r, 30));
+
+    const S = 1.7;                                  // 输出倍率
+    const COLS = 4, PAD = 44, CARD_W = 300, GAP_X = 22;
+    const IMG_H = Math.round(CARD_W * 4 / 3);        // 3:4 主图
+    const CAP_H = 72, GAP_Y = 38, HEAD_H = 172, FOOT_H = 64;
+    const rowCount = Math.ceil(list.length / COLS);
+    const W = PAD * 2 + COLS * CARD_W + (COLS - 1) * GAP_X;
+    const H = HEAD_H + rowCount * (IMG_H + CAP_H + GAP_Y) - GAP_Y + FOOT_H;
+
+    const cv = document.createElement('canvas');
+    cv.width = Math.round(W * S);
+    cv.height = Math.round(H * S);
+    const ctx = cv.getContext('2d');
+    ctx.scale(S, S);
+
+    // 底色
+    ctx.fillStyle = '#f3efe8';
+    ctx.fillRect(0, 0, W, H);
+
+    const accent = cat === '全部' ? '#191713' : (COLORS[cat] || '#191713');
+    const now = new Date();
+
+    // ---- 页头 ----
+    ctx.textBaseline = 'alphabetic';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#928a7d';
+    ctx.font = '500 12px ' + FONT_SANS;
+    ctx.fillText('卓枫外套类目 · 款式图册', PAD, 60);
+
+    ctx.fillStyle = '#191713';
+    ctx.font = '600 34px ' + FONT_SERIF;
+    ctx.fillText(cat === '全部' ? '全部款式' : cat, PAD, 110);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#5d564c';
+    ctx.font = '500 15px ' + FONT_SANS;
+    ctx.fillText('共 ' + list.length + ' 款', W - PAD, 84);
+    ctx.fillStyle = '#928a7d';
+    ctx.font = '400 12px ' + FONT_SANS;
+    ctx.fillText(dotted(now) + ' 导出于选款图册', W - PAD, 106);
+    ctx.textAlign = 'left';
+
+    ctx.strokeStyle = '#ddd5c8';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(PAD, HEAD_H - 32);
+    ctx.lineTo(W - PAD, HEAD_H - 32);
+    ctx.stroke();
+    ctx.fillStyle = accent;
+    ctx.fillRect(PAD, HEAD_H - 36, 44, 3);
+
+    // ---- 卡片 ----
+    list.forEach((d, i)=>{
+      const r = Math.floor(i / COLS), c = i % COLS;
+      const x = PAD + c * (CARD_W + GAP_X);
+      const y = HEAD_H + r * (IMG_H + CAP_H + GAP_Y);
+
+      // 图片
+      ctx.fillStyle = '#faf8f4';
+      ctx.fillRect(x, y, CARD_W, IMG_H);
+      const im = imgs[i];
+      if(im){
+        const iw = im.naturalWidth, ih = im.naturalHeight;
+        if(d.fit === 'contain'){
+          const s = Math.min(CARD_W / iw, IMG_H / ih);
+          const dw = iw * s, dh = ih * s;
+          ctx.drawImage(im, x + (CARD_W - dw) / 2, y + (IMG_H - dh) / 2, dw, dh);
+        }else{
+          const s = Math.max(CARD_W / iw, IMG_H / ih);
+          const sw = CARD_W / s, sh = IMG_H / s;
+          ctx.drawImage(im, (iw - sw) / 2, (ih - sh) / 2, sw, sh, x, y, CARD_W, IMG_H);
+        }
+      }else{
+        ctx.fillStyle = '#928a7d';
+        ctx.font = '400 13px ' + FONT_SANS;
+        ctx.textAlign = 'center';
+        ctx.fillText('图片未提供', x + CARD_W / 2, y + IMG_H / 2);
+        ctx.textAlign = 'left';
+      }
+      ctx.strokeStyle = 'rgba(25,23,19,.10)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + .5, y + .5, CARD_W - 1, IMG_H - 1);
+
+      // 序号
+      ctx.fillStyle = 'rgba(25,23,19,.62)';
+      ctx.fillRect(x, y, 34, 22);
+      ctx.fillStyle = '#fff';
+      ctx.font = '600 12px Georgia,serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(pad2(i + 1), x + 17, y + 15.5);
+      ctx.textAlign = 'left';
+
+      // 角标
+      if(d.badge){
+        ctx.font = '500 11px ' + FONT_SANS;
+        const bw = ctx.measureText(d.badge).width + 16;
+        ctx.fillStyle = d.badgeType === 'hot' ? 'rgba(25,23,19,.82)' : 'rgba(170,58,44,.92)';
+        ctx.fillRect(x + CARD_W - bw, y, bw, 22);
+        ctx.fillStyle = '#fff';
+        ctx.fillText(d.badge, x + CARD_W - bw + 8, y + 15.5);
+      }
+
+      // 名称
+      const color = COLORS[d.cat] || '#8a7d6b';
+      ctx.fillStyle = '#191713';
+      ctx.font = '500 14px ' + FONT_SANS;
+      const lines = wrapLines(ctx, d.name, CARD_W, 2);
+      lines.forEach((ln, li)=>ctx.fillText(ln, x, y + IMG_H + 24 + li * 20));
+
+      // 标签行
+      const ty = y + IMG_H + CAP_H - 14;
+      const tagTxt = d.tag || d.cat;
+      ctx.fillStyle = color;
+      ctx.fillRect(x, ty - 4, 12, 2);
+      ctx.font = '400 11px ' + FONT_SANS;
+      ctx.fillText(tagTxt, x + 18, ty);
+      const tw = ctx.measureText(tagTxt).width;
+      ctx.fillStyle = '#928a7d';
+      ctx.fillText('  /  ' + d.cat, x + 18 + tw, ty);
+    });
+
+    // ---- 页脚 ----
+    ctx.fillStyle = '#928a7d';
+    ctx.font = '400 11px ' + FONT_SANS;
+    ctx.fillText('图片版权归原平台及品牌方所有，仅供内部选款参考，请勿外传。', PAD, H - 30);
+    ctx.textAlign = 'right';
+    ctx.fillText('卓枫外套夹克类目的热销爆款和趋势新款图册', W - PAD, H - 30);
+    ctx.textAlign = 'left';
+
+    // ---- 输出 ----
+    const blob = await new Promise(res => cv.toBlob(res, 'image/jpeg', 0.86));
+    if(!blob) throw new Error('canvas-blob-failed');
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = '卓枫外套-' + (cat === '全部' ? '全部款式' : cat) + '-款式图-' + stamp(now) + '.jpg';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url), 5000);
+
+    const mb = blob.size / 1048576;
+    showToast('已导出「' + (cat === '全部' ? '全部款式' : cat) + '」' + list.length + ' 款 · ' +
+              cv.width + '×' + cv.height + ' 长图（' +
+              (mb >= 1 ? mb.toFixed(1) + ' MB' : Math.round(blob.size / 1024) + ' KB') + '），已保存到下载目录');
+  }catch(err){
+    showToast('长图生成失败，请重试或换用 Chrome 打开');
+  }finally{
+    exporting = false;
+    exportBtn.disabled = false;
+    exportLbl.textContent = prevLabel;
+    syncExportLabel();
+  }
+}
+
+exportBtn.addEventListener('click', exportLongImage);
+syncExportLabel();
+
+
 qEl.addEventListener('input', render);
 build();
 syncDefs();
 render();
 </script>
+<div class="toast" id="toast"></div>
 <div class="lb" id="lb"><img alt="延改参考图"><div class="lbtip">CLICK TO CLOSE</div></div>
 <script>
 (function(){
